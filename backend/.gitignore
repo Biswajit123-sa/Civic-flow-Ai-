@@ -1,0 +1,59 @@
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+.venv/
+ENV/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Build and distribution
+build/
+dist/
+*.egg-info/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Database files
+*.db
+*.sqlite3
+
+# Uploaded complaint images
+uploads/*
+!uploads/.gitkeep
+
+# AI models and downloaded weights
+*.bin
+*.pt
+*.pth
+*.safetensors
+models/
+
+# Vector database
+chroma_db/
+vector_store/
+
+# Logs
+*.log
+logs/
+
+# IDE settings
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.bak
+*.old
