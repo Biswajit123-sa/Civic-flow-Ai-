@@ -1,0 +1,74 @@
+
+# =====================================
+# 1. FASTAPI BACKEND
+# =====================================
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-multipart
+
+# =====================================
+# 2. DATABASE - POSTGRESQL + POSTGIS
+# =====================================
+sqlalchemy
+psycopg[binary]
+alembic
+geoalchemy2
+
+# =====================================
+# 3. AUTHENTICATION & SECURITY
+# =====================================
+python-jose[cryptography]
+pwdlib[argon2]
+email-validator
+
+# =====================================
+# 4. ENVIRONMENT & HTTP CLIENT
+# =====================================
+python-dotenv
+httpx
+requests
+
+# =====================================
+# 5. IMAGE PROCESSING
+# =====================================
+pillow
+
+# =====================================
+# 6. AGENTIC AI - LANGCHAIN
+# =====================================
+langchain
+langchain-core
+langchain-community
+langchain-google-genai
+
+# =====================================
+# 7. LANGGRAPH
+# =====================================
+langgraph
+langgraph-checkpoint
+
+# =====================================
+# 8. MCP INTEGRATION
+# =====================================
+mcp
+
+# =====================================
+# 9. RAG - VECTOR DATABASE
+# =====================================
+chromadb
+sentence-transformers
+
+# =====================================
+# 10. BACKGROUND TASKS
+# =====================================
+celery
+redis
+
+# =====================================
+# 11. TESTING
+# =====================================
+pytest
+pytest-asyncio
+httpx
