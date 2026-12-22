@@ -1,28 +1,53 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1.health import router as health_router
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is missing from .env")
+
+engine = create_engine(DATABASE_URL)
 
 app = FastAPI(
     title="CivicFlow AI",
-    description="Agentic AI Powered Smart City Problem Solver",
+    description="Agentic AI Powered Civic Issue Management System",
     version="1.0.0"
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.include_router(
-    health_router,
-    prefix="/api/v1",
-    tags=["Health"]
-)
 
 @app.get("/")
-def root():
-    return {"message": "Welcome to CivicFlow AI Backend"}
+def home():
+    return {"message": "CivicFlow AI is running successfully"}
+
+
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
+
+
+@app.get("/db-test")
+def database_test():
+    try:
+        with engine.connect() as connection:
+            result = connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "connected",
+            "database": "PostgreSQL",
+            "result": result.scalar_one()
+        }
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL connection failed"
+        )

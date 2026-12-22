@@ -1,0 +1,20 @@
+
+services:
+  database:
+    image: postgis/postgis:17-3.5
+    container_name: civicflow-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: civicflow
+      POSTGRES_PASSWORD: civicflow123
+      POSTGRES_DB: civicflow_db
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - civicflow_data:/var/lib/postgresql/data
+
+volumes:
+  civicflow_data:
