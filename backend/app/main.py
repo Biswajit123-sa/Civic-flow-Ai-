@@ -1,27 +1,18 @@
 
-import os
-from pathlib import Path
-
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL is missing from .env")
-
-engine = create_engine(DATABASE_URL)
+from app.database import engine
+from app.routes import auth
 
 app = FastAPI(
     title="CivicFlow AI",
     description="Agentic AI Powered Civic Issue Management System",
     version="1.0.0"
 )
+
+app.include_router(auth.router)
 
 
 @app.get("/")
