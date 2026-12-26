@@ -1,20 +1,25 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from geoalchemy2.elements import WKTElement
-import math
-from geoalchemy2 import Geography
 from sqlalchemy import func, cast
-from app.schemas import NearbyIssueResponse
+from geoalchemy2.elements import WKTElement
+from geoalchemy2 import Geography
+import math
 
 from app.database import get_db
 from app.models import CivicIssue, User
-from app.schemas import IssueCreate, IssueResponse, IssueStatusUpdate
+from app.schemas import (
+    IssueCreate,
+    IssueResponse,
+    IssueStatusUpdate,
+    NearbyIssueResponse
+)
 from app.dependencies import get_current_user, get_current_admin
 
 router = APIRouter(prefix="/issues", tags=["Civic Issues"])
 
 
+# 1. CREATE A NEW CIVIC ISSUE
 @router.post("/", response_model=IssueResponse, status_code=201)
 def create_issue(
     issue_data: IssueCreate,
@@ -23,14 +28,13 @@ def create_issue(
 ):
     latitude = issue_data.latitude
     longitude = issue_data.longitude
-
     location = None
 
     if latitude is not None and longitude is not None:
         try:
             lat = float(latitude)
             lon = float(longitude)
-        except ValueError:
+        except (ValueError, TypeError):
             raise HTTPException(
                 status_code=400,
                 detail="Latitude and longitude must be valid numbers"
@@ -77,33 +81,107 @@ def create_issue(
     return new_issue
 
 
+# 2. GET ALL CIVIC ISSUES
 @router.get("/", response_model=list[IssueResponse])
 def get_all_issues(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    issues = db.query(CivicIssue).order_by(
+    return db.query(CivicIssue).order_by(
         CivicIssue.created_at.desc()
     ).all()
 
-    return issues
 
-
+# 3. GET ISSUES CREATED BY CURRENT USER
 @router.get("/my-issues", response_model=list[IssueResponse])
 def get_my_issues(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    issues = db.query(CivicIssue).filter(
+    return db.query(CivicIssue).filter(
         CivicIssue.user_id == current_user.id
     ).order_by(
         CivicIssue.created_at.desc()
     ).all()
 
-    return issues
+
+# 4. FIND NEARBY CIVIC ISSUES USING POSTGIS
+@router.get("/nearby", response_model=list[NearbyIssueResponse])
+def get_nearby_issues(
+    latitude: float,
+    longitude: float,
+    radius: float = 500,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if not math.isfinite(latitude) or not -90 <= latitude <= 90:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid latitude"
+        )
+
+    if not math.isfinite(longitude) or not -180 <= longitude <= 180:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid longitude"
+        )
+
+    if not math.isfinite(radius) or not 0 < radius <= 50000:
+        raise HTTPException(
+            status_code=400,
+            detail="Radius must be between 1 and 50000 metres"
+        )
+
+    search_point = func.ST_SetSRID(
+        func.ST_MakePoint(longitude, latitude),
+        4326
+    )
+
+    search_location = cast(search_point, Geography)
+
+    distance = func.ST_Distance(
+        CivicIssue.location,
+        search_location
+    ).label("distance_meters")
+
+    results = db.query(
+        CivicIssue,
+        distance
+    ).filter(
+        CivicIssue.location.isnot(None),
+        func.ST_DWithin(
+            CivicIssue.location,
+            search_location,
+            radius
+        )
+    ).order_by(
+        distance
+    ).all()
+
+    nearby_issues = []
+
+    for issue, distance_meters in results:
+        issue_data = NearbyIssueResponse(
+            id=issue.id,
+            title=issue.title,
+            description=issue.description,
+            category=issue.category,
+            status=issue.status,
+            priority=issue.priority,
+            latitude=issue.latitude,
+            longitude=issue.longitude,
+            image_url=issue.image_url,
+            user_id=issue.user_id,
+            distance_meters=round(float(distance_meters), 2)
+        )
+
+        nearby_issues.append(issue_data)
+
+    return nearby_issues
 
 
-@router.patch("/{issue_id}/status", response_model=IssueResponse)
+# 5. UPDATE CIVIC ISSUE STATUS (ADMIN ONLY)
+@router.patch("/{issue_id:int}/status", response_model=IssueResponse)
 def update_issue_status(
     issue_id: int,
     status_data: IssueStatusUpdate,
@@ -142,7 +220,8 @@ def update_issue_status(
     return issue
 
 
-@router.get("/{issue_id}", response_model=IssueResponse)
+# 6. GET A SINGLE CIVIC ISSUE BY ID
+@router.get("/{issue_id:int}", response_model=IssueResponse)
 def get_issue_by_id(
     issue_id: int,
     db: Session = Depends(get_db),
@@ -160,63 +239,8 @@ def get_issue_by_id(
 
     return issue
 
-@router.get("/nearby", response_model=list[NearbyIssueResponse])
-def get_nearby_issues(
-    latitude: float,
-    longitude: float,
-    radius: float = 500,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    if not -90 <= latitude <= 90:
-        raise HTTPException(status_code=400, detail="Invalid latitude")
 
-    if not -180 <= longitude <= 180:
-        raise HTTPException(status_code=400, detail="Invalid longitude")
-
-    if not 0 < radius <= 50000:
-        raise HTTPException(
-            status_code=400,
-            detail="Radius must be between 1 and 50000 metres"
-        )
-
-    search_point = func.ST_SetSRID(
-        func.ST_MakePoint(longitude, latitude),
-        4326
-    )
-
-    search_location = cast(search_point, Geography)
-
-    distance = func.ST_Distance(
-        CivicIssue.location,
-        search_location
-    ).label("distance_meters")
-
-    results = db.query(
-        CivicIssue,
-        distance
-    ).filter(
-        CivicIssue.location.isnot(None),
-        func.ST_DWithin(
-            CivicIssue.location,
-            search_location,
-            radius
-        )
-    ).order_by(
-        distance
-    ).all()
-
-    nearby_issues = []
-
-    for issue, distance_meters in results:
-        issue_data = NearbyIssueResponse.model_validate(issue)
-        issue_data.distance_meters = round(distance_meters, 2)
-        nearby_issues.append(issue_data)
-
-    return nearby_issues
-
-
-
+# 7. DELETE CIVIC ISSUE
 @router.delete("/{issue_id:int}")
 def delete_issue(
     issue_id: int,
@@ -253,4 +277,3 @@ def delete_issue(
         "message": "Civic issue deleted successfully",
         "issue_id": issue_id
     }
-
