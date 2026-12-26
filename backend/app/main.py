@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
-from app.routes import auth
+from app.routes import auth,issues
 
 app = FastAPI(
     title="CivicFlow AI",
@@ -13,7 +13,7 @@ app = FastAPI(
 )
 
 app.include_router(auth.router)
-
+app.include_router(issues.router)
 
 @app.get("/")
 def home():

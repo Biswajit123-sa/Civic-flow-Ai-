@@ -1,7 +1,7 @@
 from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime
 from sqlalchemy.sql import func
 from app.database import Base # type: ignore
-
+from geoalchemy2 import Geography
 
 class User(Base):
     __tablename__ = "users"
@@ -24,6 +24,10 @@ class CivicIssue(Base):
     priority = Column(String(50), default="medium")
     latitude = Column(String(50))
     longitude = Column(String(50))
+    location = Column(
+    Geography(geometry_type="POINT", srid=4326),
+    nullable=True
+)
     image_url = Column(String(255))
     user_id = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
