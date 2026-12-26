@@ -6,20 +6,129 @@ from geoalchemy2.elements import WKTElement
 from geoalchemy2 import Geography
 import math
 
+from app.agents.semantic_engine import calculate_similarity
+from app.agents.classification_engine import classify_complaint
+
 from app.database import get_db
 from app.models import CivicIssue, User
 from app.schemas import (
     IssueCreate,
     IssueResponse,
     IssueStatusUpdate,
-    NearbyIssueResponse
+    NearbyIssueResponse,
+    DuplicateCheckRequest,
+    DuplicateMatchResponse,
+    DuplicateCheckResponse,
+    ComplaintClassificationRequest,
+    ComplaintClassificationResponse
 )
 from app.dependencies import get_current_user, get_current_admin
 
 router = APIRouter(prefix="/issues", tags=["Civic Issues"])
 
 
-# 1. CREATE A NEW CIVIC ISSUE
+# 1. AI COMPLAINT CLASSIFICATION
+@router.post(
+    "/classify",
+    response_model=ComplaintClassificationResponse
+)
+def classify_civic_complaint(
+    request: ComplaintClassificationRequest,
+    current_user: User = Depends(get_current_user)
+):
+    result = classify_complaint(request.description)
+
+    return ComplaintClassificationResponse(
+        category=result["category"],
+        confidence=result["confidence"]
+    )
+
+
+# 2. AI SEMANTIC DUPLICATE DETECTION
+@router.post(
+    "/check-duplicate",
+    response_model=DuplicateCheckResponse
+)
+def check_duplicate_issue(
+    request: DuplicateCheckRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if not math.isfinite(request.latitude) or not math.isfinite(request.longitude):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid coordinates"
+        )
+
+    search_point = func.ST_SetSRID(
+        func.ST_MakePoint(
+            request.longitude,
+            request.latitude
+        ),
+        4326
+    )
+
+    search_location = cast(search_point, Geography)
+
+    distance = func.ST_Distance(
+        CivicIssue.location,
+        search_location
+    ).label("distance_meters")
+
+    results = db.query(
+        CivicIssue,
+        distance
+    ).filter(
+        CivicIssue.location.isnot(None),
+        func.lower(CivicIssue.category) == request.category.strip().lower(),
+        CivicIssue.status.notin_(["resolved", "rejected"]),
+        func.ST_DWithin(
+            CivicIssue.location,
+            search_location,
+            request.radius_meters
+        )
+    ).order_by(distance).all()
+
+    matches = []
+
+    for issue, distance_meters in results:
+
+        similarity = calculate_similarity(
+            request.description,
+            issue.description
+        )
+
+        if similarity >= 0.60:
+            matches.append(
+                DuplicateMatchResponse(
+                    id=issue.id,
+                    title=issue.title,
+                    description=issue.description,
+                    category=issue.category,
+                    status=issue.status,
+                    priority=issue.priority,
+                    latitude=issue.latitude,
+                    longitude=issue.longitude,
+                    image_url=issue.image_url,
+                    user_id=issue.user_id,
+                    distance_meters=round(float(distance_meters), 2)
+                )
+            )
+
+    is_duplicate = len(matches) > 0
+
+    return DuplicateCheckResponse(
+        is_duplicate=is_duplicate,
+        message=(
+            "Possible duplicate complaints found using AI."
+            if is_duplicate
+            else "No similar active complaints found."
+        ),
+        matches=matches
+    )
+
+
+# 3. CREATE A NEW CIVIC ISSUE
 @router.post("/", response_model=IssueResponse, status_code=201)
 def create_issue(
     issue_data: IssueCreate,
@@ -34,6 +143,7 @@ def create_issue(
         try:
             lat = float(latitude)
             lon = float(longitude)
+
         except (ValueError, TypeError):
             raise HTTPException(
                 status_code=400,
@@ -66,7 +176,10 @@ def create_issue(
     new_issue = CivicIssue(
         title=issue_data.title,
         description=issue_data.description,
-        category=issue_data.category,
+
+        # Save the citizen-confirmed category
+        category=issue_data.category.strip() if issue_data.category else None,
+
         latitude=latitude,
         longitude=longitude,
         location=location,
@@ -81,7 +194,7 @@ def create_issue(
     return new_issue
 
 
-# 2. GET ALL CIVIC ISSUES
+# 4. GET ALL CIVIC ISSUES
 @router.get("/", response_model=list[IssueResponse])
 def get_all_issues(
     db: Session = Depends(get_db),
@@ -92,7 +205,7 @@ def get_all_issues(
     ).all()
 
 
-# 3. GET ISSUES CREATED BY CURRENT USER
+# 5. GET ISSUES CREATED BY CURRENT USER
 @router.get("/my-issues", response_model=list[IssueResponse])
 def get_my_issues(
     db: Session = Depends(get_db),
@@ -105,7 +218,7 @@ def get_my_issues(
     ).all()
 
 
-# 4. FIND NEARBY CIVIC ISSUES USING POSTGIS
+# 6. FIND NEARBY CIVIC ISSUES USING POSTGIS
 @router.get("/nearby", response_model=list[NearbyIssueResponse])
 def get_nearby_issues(
     latitude: float,
@@ -180,7 +293,7 @@ def get_nearby_issues(
     return nearby_issues
 
 
-# 5. UPDATE CIVIC ISSUE STATUS (ADMIN ONLY)
+# 7. UPDATE CIVIC ISSUE STATUS (ADMIN ONLY)
 @router.patch("/{issue_id:int}/status", response_model=IssueResponse)
 def update_issue_status(
     issue_id: int,
@@ -220,7 +333,7 @@ def update_issue_status(
     return issue
 
 
-# 6. GET A SINGLE CIVIC ISSUE BY ID
+# 8. GET A SINGLE CIVIC ISSUE BY ID
 @router.get("/{issue_id:int}", response_model=IssueResponse)
 def get_issue_by_id(
     issue_id: int,
@@ -240,7 +353,7 @@ def get_issue_by_id(
     return issue
 
 
-# 7. DELETE CIVIC ISSUE
+# 9. DELETE CIVIC ISSUE
 @router.delete("/{issue_id:int}")
 def delete_issue(
     issue_id: int,

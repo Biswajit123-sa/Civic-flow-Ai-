@@ -58,3 +58,31 @@ class NearbyIssueResponse(IssueResponse):
 
 class IssueStatusUpdate(BaseModel):
     status: str
+
+
+
+class DuplicateCheckRequest(BaseModel):
+    category: str = Field(min_length=2, max_length=100)
+    description: str = Field(min_length=10, max_length=2000)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    radius_meters: float = Field(default=100, gt=0, le=50000)
+
+
+class DuplicateMatchResponse(IssueResponse):
+    distance_meters: float
+
+
+class DuplicateCheckResponse(BaseModel):
+    is_duplicate: bool
+    message: str
+    matches: list[DuplicateMatchResponse]
+
+
+class ComplaintClassificationRequest(BaseModel):
+    description: str = Field(min_length=10, max_length=2000)
+
+
+class ComplaintClassificationResponse(BaseModel):
+    category: str
+    confidence: float
