@@ -3,12 +3,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, cast
 from geoalchemy2.elements import WKTElement
-from geoalchemy2 import Geography
+from geoalchemy2 import Geography, Geometry
 import math
 
 from app.agents.semantic_engine import calculate_similarity
 from app.agents.classification_engine import classify_complaint
 from app.agents.priority_engine import predict_priority
+from app.agents.civic_workflow import analyze_complaint
 
 from app.database import get_db
 from app.models import CivicIssue, User
@@ -23,7 +24,8 @@ from app.schemas import (
     ComplaintClassificationRequest,
     ComplaintClassificationResponse,
     PriorityPredictionRequest,
-    PriorityPredictionResponse
+    PriorityPredictionResponse,
+    CivicAnalysisRequest
 )
 from app.dependencies import get_current_user, get_current_admin
 
@@ -58,6 +60,37 @@ def predict_civic_issue_priority(
         priority=result["priority"],
         confidence=result["confidence"]
     )
+
+
+@router.post("/analyze")
+def analyze_civic_issue(
+    request: CivicAnalysisRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if (request.latitude is None) != (request.longitude is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Both latitude and longitude must be provided together"
+        )
+
+    result = analyze_complaint(
+        description=request.description,
+        db=db,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        radius_meters=request.radius_meters
+    )
+
+    return {
+        "description": result["description"],
+        "category": result["category"],
+        "category_confidence": result["category_confidence"],
+        "priority": result["priority"],
+        "priority_confidence": result["priority_confidence"],
+        "is_duplicate": result["is_duplicate"],
+        "duplicate_matches": result["duplicate_matches"]
+    }
 
 
 # 2. AI SEMANTIC DUPLICATE DETECTION
@@ -405,4 +438,79 @@ def delete_issue(
     return {
         "message": "Civic issue deleted successfully",
         "issue_id": issue_id
+    }
+
+@router.get("/hotspots")
+def get_complaint_hotspots(
+    latitude: float,
+    longitude: float,
+    radius: float = 5000,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_admin)
+):
+    if not math.isfinite(latitude) or not -90 <= latitude <= 90:
+        raise HTTPException(status_code=400, detail="Invalid latitude")
+
+    if not math.isfinite(longitude) or not -180 <= longitude <= 180:
+        raise HTTPException(status_code=400, detail="Invalid longitude")
+
+    if not math.isfinite(radius) or not 0 < radius <= 50000:
+        raise HTTPException(
+            status_code=400,
+            detail="Radius must be between 1 and 50000 metres"
+        )
+
+    search_point = func.ST_SetSRID(
+        func.ST_MakePoint(longitude, latitude),
+        4326
+    )
+
+    search_location = cast(search_point, Geography)
+
+    location_geometry = cast(CivicIssue.location, Geometry)
+
+    projected_location = func.ST_Transform(
+        location_geometry,
+        3857
+    )
+
+    hotspot_center = func.ST_Transform(
+        func.ST_Centroid(
+            func.ST_Collect(projected_location)
+        ),
+        4326
+    )
+
+    results = db.query(
+        CivicIssue.category,
+        func.count(CivicIssue.id).label("complaint_count"),
+        func.ST_Y(hotspot_center).label("latitude"),
+        func.ST_X(hotspot_center).label("longitude")
+    ).filter(
+        CivicIssue.location.isnot(None),
+        func.ST_DWithin(
+            CivicIssue.location,
+            search_location,
+            radius
+        ),
+        CivicIssue.status.notin_(["resolved", "rejected"])
+    ).group_by(
+        CivicIssue.category
+    ).having(
+        func.count(CivicIssue.id) >= 3
+    ).all()
+
+    hotspots = []
+
+    for category, count, lat, lon in results:
+        hotspots.append({
+            "category": category,
+            "complaint_count": count,
+            "latitude": float(lat),
+            "longitude": float(lon)
+        })
+
+    return {
+        "total_hotspot_categories": len(hotspots),
+        "hotspots": hotspots
     }

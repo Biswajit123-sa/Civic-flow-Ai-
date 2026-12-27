@@ -55,7 +55,6 @@ class IssueResponse(BaseModel):
 class NearbyIssueResponse(IssueResponse):
     distance_meters: float
 
-
 class IssueStatusUpdate(BaseModel):
     status: str
 
@@ -97,3 +96,26 @@ class PriorityPredictionRequest(BaseModel):
 class PriorityPredictionResponse(BaseModel):
     priority: str
     confidence: float
+
+
+class CivicAnalysisRequest(BaseModel):
+    description: str = Field(
+        min_length=10,
+        max_length=2000
+    )
+    latitude: Optional[float] = Field(
+        default=None,
+        ge=-90,
+        le=90
+    )
+    longitude: Optional[float] = Field(
+        default=None,
+        ge=-180,
+        le=180
+    )
+    radius_meters: float = Field(
+        default=100,
+        gt=0,
+        le=50000
+    )
+
