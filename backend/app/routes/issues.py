@@ -8,6 +8,7 @@ import math
 
 from app.agents.semantic_engine import calculate_similarity
 from app.agents.classification_engine import classify_complaint
+from app.agents.priority_engine import predict_priority
 
 from app.database import get_db
 from app.models import CivicIssue, User
@@ -20,7 +21,9 @@ from app.schemas import (
     DuplicateMatchResponse,
     DuplicateCheckResponse,
     ComplaintClassificationRequest,
-    ComplaintClassificationResponse
+    ComplaintClassificationResponse,
+    PriorityPredictionRequest,
+    PriorityPredictionResponse
 )
 from app.dependencies import get_current_user, get_current_admin
 
@@ -40,6 +43,19 @@ def classify_civic_complaint(
 
     return ComplaintClassificationResponse(
         category=result["category"],
+        confidence=result["confidence"]
+    )
+
+
+@router.post("/predict-priority", response_model=PriorityPredictionResponse)
+def predict_civic_issue_priority(
+    request: PriorityPredictionRequest,
+    current_user: User = Depends(get_current_user)
+):
+    result = predict_priority(request.description)
+
+    return PriorityPredictionResponse(
+        priority=result["priority"],
         confidence=result["confidence"]
     )
 

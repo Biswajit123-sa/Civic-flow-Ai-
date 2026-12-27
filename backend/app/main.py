@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
-from app.routes import auth,issues
+from app.routes import auth, issues
 
 app = FastAPI(
     title="CivicFlow AI",
@@ -14,6 +14,7 @@ app = FastAPI(
 
 app.include_router(auth.router)
 app.include_router(issues.router)
+
 
 @app.get("/")
 def home():
@@ -42,3 +43,16 @@ def database_test():
             status_code=503,
             detail="PostgreSQL connection failed"
         )
+
+@app.get("/debug/routes")
+def debug_routes():
+    return {
+        "issue_routes": [
+            {
+                "path": route.path,
+                "methods": list(route.methods or [])
+            }
+            for route in issues.router.routes
+            if hasattr(route, "path")
+        ]
+    }

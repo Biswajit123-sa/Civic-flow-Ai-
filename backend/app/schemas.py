@@ -86,3 +86,14 @@ class ComplaintClassificationRequest(BaseModel):
 class ComplaintClassificationResponse(BaseModel):
     category: str
     confidence: float
+
+class PriorityPredictionRequest(BaseModel):
+    description: str = Field(
+        min_length=10,
+        max_length=2000
+    )
+
+
+class PriorityPredictionResponse(BaseModel):
+    priority: str
+    confidence: float
