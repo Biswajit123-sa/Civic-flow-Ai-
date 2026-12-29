@@ -89,7 +89,9 @@ def analyze_civic_issue(
         "priority": result["priority"],
         "priority_confidence": result["priority_confidence"],
         "is_duplicate": result["is_duplicate"],
-        "duplicate_matches": result["duplicate_matches"]
+        "duplicate_matches": result["duplicate_matches"],
+        "department": result["department"],
+        "department_reason": result["department_reason"]
     }
 
 

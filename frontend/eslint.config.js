@@ -17,5 +17,6 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    settings: { react: { version: '19' } },
   },
 ])
